@@ -1,0 +1,15 @@
+name: platejoin-179
+services:
+  workbench:
+    build: .
+    image: platejoin-inspection:179
+    init: true
+    network_mode: bridge
+    ports:
+      - "127.0.0.1:${PLATEJOIN_PORT:-8247}:8080"
+    environment:
+      PLATEJOIN_DATA: /data
+    volumes:
+      - survey-evidence:/data
+volumes:
+  survey-evidence:
