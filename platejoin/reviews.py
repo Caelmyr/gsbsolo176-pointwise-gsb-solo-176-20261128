@@ -27,6 +27,19 @@ def eligibility(result, arrays):
             "eligible": False, "evidence_revision": result.fingerprint,
             "reason": "Fewer than four valid measured pixels are saved with this finding.",
         }
+    if result.operation == "groove-review":
+        confirmed = result.report.get("statistics", {}).get("confirmed_single_source_runs", 0)
+        if not confirmed:
+            cross_rows = sorted({
+                row
+                for groove in result.report.get("grooves", [])
+                for row in groove.get("cross_source_rows", [])
+            })
+            location = (" Original row " + ", ".join(str(row) for row in cross_rows) if cross_rows else "")
+            return {
+                "eligible": False, "evidence_revision": result.fingerprint,
+                "reason": "No groove width is confirmed by one original photograph: the dark run and both bright edges cross the two originals or miss native evidence." + location,
+            }
     return {
         "eligible": True, "evidence_revision": result.fingerprint,
         "reason": "This saved finding has enough original evidence to be accepted.",

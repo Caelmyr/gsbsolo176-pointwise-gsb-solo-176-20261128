@@ -9,11 +9,15 @@ const labels = {
   min_change:"Minimum crossing contrast", shift_x:"Horizontal shift (px)", shift_y:"Vertical shift (px)",
   second_shift_x:"Second photo horizontal shift (px)", second_shift_y:"Second photo vertical shift (px)",
   overlap_difference:"Overlap light difference", dark_limit:"Maximum groove light",
+  seam_mode:"Seam selection mode", candidate_columns:"Seam candidate columns",
+  max_seam_step:"Maximum adjacent-row seam step", groove_segments:"Groove evidence segments",
   plate_light_limit:"Maximum surface light", pair_light_delta:"Paired surface change", band_px:"Metal band height",
   gap_ceiling:"Dark gap light threshold",
   cell_px:"Section cell size (px)", rim_px:"Optical border width (px)", minimum_light:"Minimum original light",
   descriptor:"Image cue", radius:"Sampling radius (px)", gain_limit:"Maximum channel gain",
   max_conflict:"Maximum luminance difference", delta_light:"Luminance change limit",
+  left_native:"Taken from left original", right_native:"Taken from right original",
+  cross_source:"Cross-source seam (no width evidence)",
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
@@ -285,7 +289,7 @@ function updateFields() {
     none:"Click a pixel for a RGB reading.",
   };
   element("drawing-instructions").textContent = {
-    "plate-ledger":"Mark two corners of the overlap after choosing the right original.",
+    "plate-ledger":"Mark two corners of the overlap, then set seam_mode, candidate_columns and optional groove_segments in advanced options.",
     "groove-review":"Choose the saved overlap and mark one original horizontal groove transect.",
     "groove-native":"Mark the ends of an original horizontal groove transect.",
     "finish-ledger":"Mark two corners of a native metal patch.",
@@ -299,8 +303,9 @@ function updateFields() {
     classify:{training:[{land:"blue_trace",points:[[36,58],[52,58],[52,74],[36,74]]},
                         {land:"copper_tone",points:[[253,58],[272,58],[272,74],[253,74]]}]},
     scale:{references:[{points:[[30,278],[62,278]],length_mm:.64}]},
-    "plate-ledger":{points:[[172,102],[270,197]]},
-    "groove-review":{points:[[183,147],[252,147]]},
+    "plate-ledger":{points:[[172,102],[270,140]], seam_mode:"smooth",
+      candidate_columns:[172,200,235,269], max_seam_step:1},
+    "groove-review":{points:[[183,130],[252,130]]},
     "groove-native":{points:[[183,147],[252,147]]},
     "finish-ledger":{points:[[286,67],[398,97]]},
     "finish-repeat":{points:[[286,67],[398,97]]},
@@ -352,7 +357,7 @@ function configureControlPatches(example) {
 
 const savedInput = {
   "groove-review": {source:"plate-ledger", parameter:"plate_finding", label:"Saved plate overlap", pairOriginal:true, savedPair:true,
-    readout:guide => "overlap " + guide.bounds_xyxy.join(", ")},
+    readout:guide => "overlap " + guide.bounds_xyxy.join(", ") + (guide.seam_columns ? " · native seam" : "")},
   "finish-repeat": {source:"finish-ledger", parameter:"surface_finding", label:"Saved plate surface",
     readout:guide => "metal patch " + guide.bounds_xyxy.join(", ")},
 };
