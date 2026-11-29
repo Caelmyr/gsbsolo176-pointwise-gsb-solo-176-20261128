@@ -6,11 +6,14 @@ import os
 import json
 import re
 
+import numpy as np
 from flask import Flask, g, jsonify, make_response, request, send_file
 from werkzeug.exceptions import RequestEntityTooLarge
 
 from .archive import create_exchange, public_check, verify_exchange
+from .cabinet_io import read_cabinet_faces
 from .demo import TRAINING_LABEL, TRAINING_SOURCE, survey_frames
+from .dominoes import solve_ledger, verify_repeat
 from .export import capture_uploads, encoded_csv, fields_for, graphic, grid_csv
 from .frame import Scene, from_upload
 from .fieldreport import field_sheets
@@ -343,6 +346,127 @@ def create_app(data_root=None):
         spots = store.spot_readings(capture_id)
         return jsonify(replay_spots(store.load_frame(capture), spots))
 
+    @app.post("/api/workspaces/<workspace_id>/domino/ledger")
+    def domino_ledger(workspace_id):
+        """Plate surface ledger: read the original rubbing and reconstruct it."""
+        store.find_workspace(workspace_id)
+        data = payload()
+        capture = store.find_capture(data.get("capture"), workspace_id)
+        frame = store.load_frame(capture)
+        reading = read_cabinet_faces(frame, data.get("params", {}))
+        solution = solve_ledger({
+            "tray_count": reading["tray_count"],
+            "faces": reading["faces"],
+            "promises": data.get("promises", []),
+        })
+        solution["reading"] = reading
+        solution["capture"] = capture.public()
+        return jsonify(solution)
+
+    @app.post("/api/workspaces/<workspace_id>/domino/save")
+    def domino_save(workspace_id):
+        """Persist a reconstructed layout finding (tile cells + committed demos)."""
+        store.find_workspace(workspace_id)
+        data = payload()
+        finding = mapping(data.get("finding"), "Domino finding")
+        required = ("tray_count", "faces", "demo_results")
+        missing = [key for key in required if key not in finding]
+        if missing:
+            raise InputError("The finding is missing " + ", ".join(missing) + ".")
+        # Re-derive the solution from the stored faces so a saved finding cannot
+        # claim more demos than the cabinet physically supports.
+        promises = [row["promise"] for row in sequence(
+            finding.get("demo_results", []), "Demo results", 0, 28)]
+        checked = solve_ledger({
+            "tray_count": integer(finding.get("tray_count"), "Tray count", 1, 14),
+            "faces": mapping(finding.get("faces"), "Original faces"),
+            "promises": promises,
+        })
+        if checked["status"] != "restored":
+            raise InputError(checked.get("reason", "The cabinet cannot be reconstructed."))
+        saved_demos = [row["promise"] for row in checked["demo_results"] if row["honoured"]]
+        record = {
+            "title": "Domino cabinet ledger",
+            "decision": {"usable": True},
+            "kind": "domino-ledger",
+            "tray_count": checked["tray_count"],
+            "faces": checked["primary"]["faces"],
+            "tilings": checked["primary"]["tilings"],
+            "tiles": checked["primary"]["tiles"],
+            "promises": promises,
+            "saved_demos": saved_demos,
+            "maximum_demos": checked["maximum_demos"],
+            "compatible_layouts": checked["compatible_layouts"],
+            "alternate": checked["alternate"],
+        }
+        result = store.create_result(
+            workspace_id, "domino-ledger", [], data.get("params", {}), record,
+            {"main": np.zeros((2, 2), dtype=np.float32),
+             "support": np.ones((2, 2), dtype=bool)},
+        )
+        return jsonify(result.public()), 201
+
+    @app.post("/api/workspaces/<workspace_id>/domino/repeat")
+    def domino_repeat(workspace_id):
+        """Plate surface repeat: verify independent photos and lift rubbings."""
+        store.find_workspace(workspace_id)
+        data = payload()
+        finding_id = data.get("finding_id")
+        saved = store.find_result(finding_id) if finding_id else None
+        if saved is not None and saved.operation != "domino-ledger":
+            raise InputError("Choose a saved domino ledger finding.")
+        original = saved.report if saved is not None else mapping(data.get("original"), "Original order")
+        capture_id = data.get("capture")
+        if capture_id is not None:
+            handle = store.find_capture(capture_id, workspace_id)
+            reading = read_cabinet_faces(store.load_frame(handle), data.get("params", {}),
+                                         allow_unknown=True)
+            observed = reading["faces"]
+        else:
+            reading = None
+            observed = data.get("observed_faces", {})
+        verdict = verify_repeat({
+            "tray_count": original.get("tray_count", 14),
+            "original": {
+                "faces": original["faces"],
+                "promises": original.get("promises", []),
+                "saved_demos": original.get("saved_demos", []),
+            },
+            "observed_faces": observed,
+            "lift_tests": sequence(data.get("lift_tests", []), "Lift rubbings", 0, 14),
+        })
+        if reading is not None:
+            verdict["reading"] = reading
+        return jsonify(verdict)
+
+    @app.post("/api/results/<result_id>/domino-verify")
+    def domino_verify(result_id):
+        """Allow Verify finding only when every compatible layout fully passes."""
+        result = store.find_result(result_id)
+        if result.operation != "domino-ledger":
+            raise InputError("This decision applies to domino ledger findings only.")
+        body = payload()
+        check = verify_repeat({
+            "tray_count": result.report["tray_count"],
+            "original": {
+                "faces": result.report["faces"],
+                "promises": result.report.get("promises", []),
+                "saved_demos": result.report.get("saved_demos", []),
+            },
+            "observed_faces": mapping(body.get("observed_faces", {}), "Observed faces"),
+            "lift_tests": sequence(body.get("lift_tests", []), "Lift rubbings", 0, 14),
+        })
+        if check["status"] != "verified":
+            raise InputError(
+                "Verify finding refused: repeat verdict is " + check["status"] + "."
+            )
+        review = change_status(store, result_id, {
+            "status": "verified",
+            "reviewer": text_value(body.get("reviewer", ""), "Inspector initials", 50),
+            "note": body.get("note", "Domino repeat verification passed."),
+            "revision": integer(body.get("revision", 0), "Previous review revision", 0, 100000),
+        })
+        return jsonify({"verdict": check, "review": review}), 201
 
     return app
 
