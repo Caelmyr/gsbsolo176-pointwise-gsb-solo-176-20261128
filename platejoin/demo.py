@@ -5,10 +5,18 @@ import numpy as np
 from PIL import Image, ImageDraw
 
 from .frame import Frame,Scene
+from .stencil import DARK_LIMIT
 
 WIDTH,HEIGHT=466,288
 TRAINING_SOURCE="platejoin-engraved-m2-v1"
 TRAINING_LABEL="M-2 · Synthetic engraved plate"
+
+STENCIL_WINDOW=(152,61,175,70)
+STENCIL_BRIDGES=((154,62),(153,64),(170,62),(168,64))
+STENCIL_FIXTURES=(
+    {"name":"upper fixture","hidden_cells":((154,62),(170,62))},
+    {"name":"side fixture","hidden_cells":((153,64),(168,64))},
+)
 
 
 def engraved_view(index):
@@ -47,6 +55,48 @@ def engraved_view(index):
     return np.asarray(photo)
 
 
+def backlit_view(kind):
+    """Back lighting of the cut template: bright cells are open holes, dark cells stay solid."""
+    from .colour import rgb_luma
+    reflected = rgb_luma(engraved_view(0))
+    x0,y0,x1,y1 = STENCIL_WINDOW
+    solid,hole = 40,220
+    image=np.full((HEIGHT,WIDTH,3),hole,dtype=np.uint8)
+    native=np.ones((HEIGHT,WIDTH),dtype=bool)
+    dark=reflected<=DARK_LIMIT
+    border=np.zeros((HEIGHT,WIDTH),dtype=bool)
+    border[[y0,y1],x0:x1+1]=True
+    border[y0:y1+1,[x0,x1]]=True
+    plan_params={
+        "points":[[x0,y0],[x1,y1]],
+        "dark_limit":DARK_LIMIT,
+        "bridge_cells":[list(cell) for cell in STENCIL_BRIDGES],
+        "fixtures":[{"name":item["name"],"hidden_cells":[list(cell) for cell in item["hidden_cells"]]}
+                    for item in STENCIL_FIXTURES],
+    }
+    # Retained material: original light cells, the border, and the bridges the selected sheet keeps.
+    kept={tuple(cell) for cell in _planned_bridge_cells(plan_params)}
+    retained=(~dark)|border
+    for x,y in kept:
+        retained[y,x]=True
+    image[retained]=solid
+    if kind=="defect":
+        # Mis-cut an original light cell inside the left heart and leave an unregistered stroke blocked.
+        image[65,156]=hole
+        image[64,158]=solid
+    return image,native
+
+
+def _planned_bridge_cells(plan_params):
+    from .stencil import stencil_ledger
+    native=np.ones((HEIGHT,WIDTH),dtype=bool)
+    meta=Scene.read({"name":"planner","orientation":"upright","light_mode":"reflected",
+        "instrument":"Synthetic two-view plate rig","specimen_kind":"plate-left",
+        "specimen_part":"engraved-zone","mm_per_pixel":.025},synthetic=True)
+    report,_=stencil_ledger(Frame(engraved_view(0),native,meta),plan_params)
+    return report["guidance"]["kept_bridge_cells"]
+
+
 def survey_frames():
     start=datetime(2026,11,28,9,00,tzinfo=timezone.utc)
     titles=("M-2 · Left original","M-2 · Right original","M-2 · Alternate detail","M-2 · Surface reference")
@@ -61,4 +111,12 @@ def survey_frames():
             "specimen_part":"engraved-zone" if i<3 else "finish-patch","mm_per_pixel":.025,
             "notes":"Procedural images already registered on the same native detector raster."},synthetic=True)
         output.append(Frame(engraved_view(i),native,meta))
+    for j,(tag,kind) in enumerate((("M-2 · Back photo · as cut","correct"),
+                                   ("M-2 · Back photo · workshop defect","defect"))):
+        rgb,native=backlit_view(kind)
+        meta=Scene.read({"name":tag,"captured_at":(start+timedelta(minutes=20+j*5)).isoformat(),
+            "orientation":"upright","light_mode":"transmitted","instrument":"Synthetic back-light bench",
+            "specimen_kind":"plate-left","specimen_part":"engraved-zone","mm_per_pixel":.025,
+            "notes":"Same detector raster as the reflected originals; bright cells are open cut holes."},synthetic=True)
+        output.append(Frame(rgb,native,meta))
     return output

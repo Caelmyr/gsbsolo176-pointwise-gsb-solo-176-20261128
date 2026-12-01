@@ -96,6 +96,11 @@ details summary{cursor:pointer;margin-bottom:7px}
 .metric strong{display:block;font-size:15px;color:var(--ink);font-variant-numeric:tabular-nums;overflow-wrap:anywhere}
 .metric small{display:block;font-size:10px;margin-top:3px;color:var(--soft)}
 .data-block{margin:9px 0}
+.decision{padding:10px 12px;border-radius:5px;border:1px solid var(--line)}
+.decision strong{display:block;margin-bottom:5px;letter-spacing:.02em}
+.decision p{font-size:12px;margin-top:4px}
+.decision-usable{background:#e7f0e6;border-color:#9db99a}
+.decision-blocked{background:#f6e5e0;border-color:#cf9c8d}
 .data-block table{border-collapse:collapse;min-width:100%;font-size:11px}
 .table-scroll{overflow:auto;max-height:270px}
 .data-block :is(th,td){padding:5px;text-align:left;border-top:1px solid var(--line);white-space:nowrap}

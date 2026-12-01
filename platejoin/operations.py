@@ -5,7 +5,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from . import colour, colour_change, cover, contours, inlets, lineaments, etch_overlap, plate_surface, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, texture, transects
+from . import colour, colour_change, cover, contours, inlets, lineaments, etch_overlap, plate_surface, mosaic, patch_grid, native_check, objects, optical_quality, quality, reflectance, registration, render, routes, scale, stencil, texture, transects
 from .store import hash_data, json_text
 from .values import InputError, mapping, record_id, sequence
 
@@ -49,6 +49,10 @@ TOOLS = OrderedDict([
                                {"cell_px":14}, "selection", "Lab lightness")),
     ("finish-pair", Operation("Paired engraved plate light", "Plate surface", 2, 2, "polygon", plate_surface.paired_surface,
                               {"pair_light_delta":.12}, "selection", "linear light difference")),
+    ("stencil-ledger", Operation("Stencil cutting sheet", "Stencil cutting", 1, 1, "line", stencil.stencil_ledger,
+                                 {"dark_limit":.20}, "selection", "linear light")),
+    ("stencil-repeat", Operation("Stencil back-photo check", "Stencil cutting", 1, 1, "none", stencil.stencil_repeat,
+                                 {}, "selection", "linear light")),
     ("transect", Operation("Cross-boundary profile", "Inspection scan", 1, 1, "line", transects.transect,
                           {"spacing_mm": .012, "half_width_mm": .024, "blue_trace_threshold": .02, "min_change": .019}, "edge", "relative cue")),
     ("boundary-compare", Operation("Compare boundary transects", "Inspection scan", 2, 2, "line", transects.boundary_difference,

@@ -17,6 +17,8 @@ const labels = {
   footprint_px:"Search footprint (px)", minimum_pixels:"Minimum pixels", reference_area_mm2:"Known area (mm²)",
   magenta_floor:"Copper tone colour cue", cyan_floor:"Cyan contrast", threshold_margin:"Cue ambiguity",
   minimum_clearance_mm:"Minimum image margin (mm)", maximum_blue_trace_cue:"Maximum blue trace cue",
+  dark_limit:"Maximum stroke linear light", bridge_cells:"Work-card bridge cells (x,y)",
+  fixtures:"Fixtures and hidden cells",
 };
 const palettes = {
   relief:"linear-gradient(90deg,#1a2632,#315856,#769071,#d2bd83,#fcf0ca)",
@@ -290,6 +292,8 @@ function updateFields() {
     "groove-native":"Mark the ends of an original horizontal groove transect.",
     "finish-ledger":"Mark two corners of a native metal patch.",
     "finish-repeat":"Choose a saved plate reflection patch or mark new corners.",
+    "stencil-ledger":"Mark two corners of the stencil window; give bridge cells and fixtures in additional parameters.",
+    "stencil-repeat":"Choose the saved stencil cutting sheet and open the matching back-lit photo.",
   }[operation()] || instructions[tool.drawing];
   element("parameter-fields").replaceChildren(...Object.entries(tool.defaults).map(([field, value]) => configureField(field,value)));
   element("advanced").value = "";
@@ -304,6 +308,15 @@ function updateFields() {
     "groove-native":{points:[[183,147],[252,147]]},
     "finish-ledger":{points:[[286,67],[398,97]]},
     "finish-repeat":{points:[[286,67],[398,97]]},
+    "stencil-ledger":{
+      points:[[152,61],[175,70]], dark_limit:0.20,
+      bridge_cells:[[154,62],[153,64],[170,62],[168,64]],
+      fixtures:[
+        {name:"upper fixture", hidden_cells:[[154,62],[170,62]]},
+        {name:"side fixture", hidden_cells:[[153,64],[168,64]]},
+      ],
+    },
+    "stencil-repeat":{},
   };
   element("advanced").placeholder = JSON.stringify(examples[operation()] || {});
   configureControlPatches(state.current?.measurement.synthetic && examples[operation()]);
@@ -355,6 +368,8 @@ const savedInput = {
     readout:guide => "overlap " + guide.bounds_xyxy.join(", ")},
   "finish-repeat": {source:"finish-ledger", parameter:"surface_finding", label:"Saved plate surface",
     readout:guide => "metal patch " + guide.bounds_xyxy.join(", ")},
+  "stencil-repeat": {source:"stencil-ledger", parameter:"stencil_finding", label:"Saved stencil cutting sheet",
+    readout:guide => "stencil window " + guide.bounds_xyxy.join(", ")},
 };
 
 function updateSavedOriginalField() {
@@ -463,7 +478,13 @@ function profileChart(item) {
 function reportData(target, report) {
   const result = [];
   if (report.legend) result.push(make("p",report.legend));
-  if (report.decision?.reason) result.push(make("p",report.decision.reason));
+  if (report.decision?.reason) {
+    const block = make("div", undefined, "data-block decision " + (report.decision.usable === false ? "decision-blocked" : "decision-usable"));
+    block.append(make("strong", "Decision · " + report.decision.verdict));
+    block.append(make("p", report.decision.reason));
+    if (report.decision.tradeoff) block.append(make("p", report.decision.tradeoff));
+    result.push(block);
+  }
   if (report.profile) {
     const profile = profileChart(report.profile);
     if (profile) result.push(profile);
